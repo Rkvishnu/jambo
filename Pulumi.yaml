@@ -1,0 +1,5 @@
+name: jumbo-devops
+runtime: nodejs
+description: DevOps take-home assignment - AWS infrastructure with Pulumi
+config:
+  aws:region: ap-south-1

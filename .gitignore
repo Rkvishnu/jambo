@@ -1,0 +1,17 @@
+node_modules/
+.bin/
+*.js
+*.js.map
+.pulumi/
+Pulumi.*.yaml
+!Pulumi.yaml
+.env
+.env.local
+*.swp
+*.swo
+*~
+.DS_Store
+.vscode/
+*.log
+dist/
+build/
