@@ -58,7 +58,7 @@ const publicSubnets = azs.map(
   (az, index) =>
     new aws.ec2.Subnet(`public-subnet-${az}`, {
       vpcId: vpc.id,
-      cidrBlock: `10.0.${index}.0/24`,
+      cidrBlock: `10.0.${index}.0/24`,  //256 
       availabilityZone: az,
       mapPublicIpOnLaunch: true,
       tags: {
@@ -151,7 +151,7 @@ const ec2SecurityGroup = new aws.ec2.SecurityGroup("ec2-sg", {
       protocol: "-1",
       fromPort: 0,
       toPort: 0,
-      cidrBlocks: ["0.0.0.0/0"],
+      cidrBlocks: ["0.0.0.0/0"], //Allow all outbound traffic
     },
   ],
   tags: {
@@ -352,11 +352,11 @@ const lambdaFunction = new aws.lambda.Function(
   { dependsOn: [vpcExecutionPolicy] }
 );
 
-// Create Lambda Alias 'live'
-const lambdaAlias = new aws.lambda.Alias("live", {
+// Create Lambda Alias named after the deployed version (v1, v2, v3...)
+const lambdaAlias = new aws.lambda.Alias("lambda-alias", {
   functionName: lambdaFunction.name,
   functionVersion: lambdaFunction.version,
-  name: "live",
+  name: lambdaFunction.version.apply((v) => `v${v}`),
 });
 
 // ============================================================================
@@ -378,7 +378,7 @@ const lambdaIntegration = new aws.apigatewayv2.Integration(
     apiId: api.id,
     integrationType: "AWS_PROXY",
     integrationMethod: "POST",
-    integrationUri: lambdaAlias.arn,
+    integrationUri: lambdaAlias.arn,  //Point API Gateway to the Alias instead of $LATEST
     payloadFormatVersion: "2.0",
   }
 );
@@ -394,10 +394,17 @@ const ec2Integration = new aws.apigatewayv2.Integration(
   }
 );
 
-// Route for /lambda
+// Route for GET /lambda
 const lambdaRoute = new aws.apigatewayv2.Route("lambda-route", {
   apiId: api.id,
   routeKey: "GET /lambda",
+  target: pulumi.interpolate`integrations/${lambdaIntegration.id}`,
+});
+
+// $default route - catches all other paths and sends to Lambda
+const defaultRoute = new aws.apigatewayv2.Route("default-route", {
+  apiId: api.id,
+  routeKey: "$default",
   target: pulumi.interpolate`integrations/${lambdaIntegration.id}`,
 });
 
@@ -409,19 +416,49 @@ const ec2Route = new aws.apigatewayv2.Route("ec2-route", {
 });
 
 // Create stage
-const stage = new aws.apigatewayv2.Stage("default", {
+const stage = new aws.apigatewayv2.Stage("dev", {
   apiId: api.id,
-  name: "default",
+  name: "dev",
   autoDeploy: true,
 });
 
 // Lambda permission for API Gateway
 const lambdaPermission = new aws.lambda.Permission("api-lambda-permission", {
   action: "lambda:InvokeFunction",
-  function: lambdaAlias.arn,
+  function: lambdaAlias.arn, //Grant invoke permissions specifically to the Alias
   principal: "apigateway.amazonaws.com",
   sourceArn: api.executionArn.apply((arn) => arn + "/*/*"),
 });
+
+// ============================================================================
+// API GATEWAY REGIONAL CUSTOM DOMAIN ( )
+// ============================================================================
+
+// const customDomain = new aws.apigatewayv2.DomainName("jumbo-custom-domain", {
+//   domainName: "jumbo.vishnurathore.in",
+//   domainNameConfiguration: {
+//     certificateArn: "arn:aws:acm:ap-south-1:781436989197:certificate/238a2fff-2f24-486a-ad83-4e8f609dc208",
+//     endpointType: "REGIONAL",
+//     securityPolicy: "TLS_1_2",
+//   },
+// });
+
+// const apiMapping = new aws.apigatewayv2.ApiMapping("jumbo-api-mapping", {
+//   apiId: api.id,
+//   domainName: customDomain.id,
+//   stage: stage.id,
+// });
+
+// const dnsRecord = new aws.route53.Record("jumbo-dns", {
+//   zoneId: "Z09193273PKIUQ4MUX8R0",
+//   name: "jumbo.vishnurathore.in",
+//   type: "A",
+//   aliases: [{
+//     name: customDomain.domainNameConfiguration.targetDomainName,
+//     zoneId: customDomain.domainNameConfiguration.hostedZoneId,
+//     evaluateTargetHealth: false,
+//   }],
+// });
 
 // ============================================================================
 // OUTPUTS
@@ -431,4 +468,8 @@ export const vpcId = vpc.id;
 export const ec2PublicIp = ec2Instance.publicIp;
 export const rdsEndpoint = rdsInstance.endpoint;
 export const apiEndpoint = stage.invokeUrl;
+// export const customDomainUrl = pulumi.interpolate`https://${customDomain.domainName}`;
 export const lambdaFunctionName = lambdaFunction.name;
+export const lambdaVersion = lambdaFunction.version;
+export const lambdaAliasName = lambdaAlias.name;
+export const dbPasswordOutput = pulumi.secret(dbPassword.result);
